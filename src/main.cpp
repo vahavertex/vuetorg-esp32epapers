@@ -102,7 +102,7 @@ void setup() {
         });
 
         // HTTP web UI
-        initWebServer(80);
+        initWebServer(7429);
 
         // NTP
         timeClient.begin();
