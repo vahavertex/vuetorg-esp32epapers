@@ -1,48 +1,24 @@
 // ── Pico-ePaper2.13  v04  ─────────────────────────────────────────
-// 2 × e-paper 2.13" 3C (B/W/Red) via 74HC595 CS multiplexer
-// Control: WebSocket :81  |  Web UI: HTTP :80
-// Russian text supported via U8g2_for_Adafruit_GFX (UTF-8 native)
+// 3 × e-paper 2.13" 3C (B/W/Red) via 74HC595 CS multiplexer.
 //
-// Required libraries:
-//   GxEPD2, U8g2_for_Adafruit_GFX, arduinoWebSockets,
-//   ArduinoJson, NTPClient
+// Server integration (epaper-webserver):
+//   • UDP discovery   : listens on :7429, replies with status JSON
+//   • Health endpoint : HTTP GET on :7429 (/, /status)
+//   • Command channel : MQTT subscriber esp32/{MAC}/display/+
+//   • Local control   : WebSocket :81 (legacy ws_server, still useful for tests)
+//
+// Pinout (ESP32 → Pico-ePaper):
+//   MOSI 23 · SCK 18 · CS 5 · DC 17 · RST 16 · BUSY 4
+//   74HC595: DATA 27 · CLOCK 26 · LATCH 25
 // ─────────────────────────────────────────────────────────────────
-
-/*
-  To use SPI communication protocol, use the following pins:
-    SCK – this is the SPI Clock pin
-    SDO – MISO
-    SDI – MOSI
-    CS – Chip Select
-
-  To use I2C communication protocol, the sensor uses the following pins:
-    SCK – SCL pin
-    SDI – SDA pin
-
-  Сопоставление контактов ESP32 и Pico-ePaper 2.13"
-  ------------------------------------------------------------------------------------------------------
-  Функция Pico-ePaper	 | Контакты Pico-ePaper	        |   ESP32 (GPIO) |  Примечание
-  ------------------------------------------------------------------------------------------------------
-  VCC (3.3V)	            VSYS (Power input)	            3.3V	          Питание 3.3V
-  GND	                    GND (любой из 1,3,8,13,18)	    GND	            Земля
-  DIN (MOSI)	            GP11 (CP20)	                    GPIO 23	        Данные SPI (MOSI)
-  CLK (SCK)	              GP10 (CP21)	                    GPIO 18	        Тактовый сигнал SPI (SCK)
-  CS (Chip Select)	      GP9 (CP22)	                    GPIO 5	        Выбор чипа (активный низкий)
-  DC (Data/Command)	      GP8 (NUN)	                      GPIO 17	        Управление данными/командой
-  RST (Reset)	            GP12 (CP19)	                    GPIO 16	        Сброс (активный низкий)
-  BUSY (Busy Status)	    GP13 (CP18)	                    GPIO 4	        Флаг занятости дисплея
-  ------------------------------------------------------------------------------------------------------
-*/
-// ФИНАЛЬНАЯ БЕЗОПАСНАЯ КОНФИГУРАЦИЯ:
-// 74HC595: GPIO27(DATA), GPIO26(CLOCK), GPIO5(LATCH) - shiftOut()
-// E-paper: GPIO23(MOSI), GPIO18(SCK), GPIO19(MISO)   - аппаратный SPI
-// Управление: GPIO17(CS), GPIO19(DC), GPIO21(RST), GPIO22(BUSY)
 
 #include "display_epaper_pico.h"
 #include "config.h"
 #include "wifi_manager.h"
 #include "ws_server.h"
 #include "web_server.h"
+#include "discovery.h"
+#include "mqtt_client.h"
 #include "handlers.h"
 
 #include <NTPClient.h>
@@ -52,28 +28,50 @@
 static WiFiUDP   ntpUDP;
 static NTPClient timeClient(ntpUDP, "pool.ntp.org", 10800, 60000); // UTC+3
 
-static unsigned long lastHeartbeat = 0;
-static unsigned long lastNtpSync   = 0;
-static bool          networkReady  = false;
+static unsigned long lastHeartbeat   = 0;
+static unsigned long lastNtpSync     = 0;
+static unsigned long lastWifiAttempt = 0;
+static bool          networkReady    = false;
+static bool          servicesStarted = false;
 
-// ─────────────────────────────────────────────────────────────────
+static void startNetworkServices();
+
+// Called by discovery.cpp whenever it sees a probe — we use the probe's
+// source IP as the MQTT broker address (server runs both).
+static void onServerSeen(const String& serverIP) {
+    Serial.printf("[Main] discovery saw server at %s\n", serverIP.c_str());
+    ServerConfig cfg = loadServerConfig();
+    cfg.serverIP = serverIP;
+    if (cfg.mqttBroker.length() == 0) {
+        // No explicit broker configured — use the discovery source IP.
+        setMqttBroker(serverIP, cfg.mqttPort ? cfg.mqttPort : 1883);
+    }
+    saveServerConfig(cfg);
+}
+
+static void renderSplash(const String& msg) {
+    DisplayConfig saved = screenConfigs[0];
+    DisplayConfig splash = saved;
+    splash.text = msg;
+    screenConfigs[0] = splash;
+    renderScreen(0);
+    screenConfigs[0] = saved;
+}
+
 void setup() {
     Serial.begin(115200);
     delay(800);
     Serial.println("\n[System] Pico-ePaper v04 starting");
 
-    // GPIO
     pinMode(kSrData,  OUTPUT);
     pinMode(kSrClock, OUTPUT);
     pinMode(kSrLatch, OUTPUT);
 
-    // pinMode(23, OUTPUT);
-    // pinMode(32, OUTPUT);
-
-    // Display init (both screens share the same SPI bus)
     initDisplay();
 
-    // Show splash on screen 0
+    // Splash: load saved config first so screen-0 splash doesn't trample it.
+    loadScreenConfigs();
+
     selectDisplay(0);
     display.fillScreen(GxEPD_WHITE);
     u8g2.setFont(u8g2_font_6x10_tf);
@@ -82,81 +80,91 @@ void setup() {
     u8g2.print("Подключение к WiFi...");
     display.display(false);
 
-    // WiFi
     auto creds = loadWiFiConfig();
     networkReady = connectWiFi(creds.ssid, creds.password);
-
-    // Restore last texts from flash
-    loadScreenConfigs();
+    lastWifiAttempt = millis();
 
     if (networkReady) {
-        // Show IP on screen 0, then render saved text (or clear if empty)
-        screenConfigs[0].text = "IP: " + getLocalIP();
-        renderScreen(0);
-
-        // WebSocket — all messages go directly to handleMessage()
-        initWebSocket(81, [](String const& msg) {
-            String mutableMsg = msg;  // create mutable copy
-            handleMessage(mutableMsg);
-            // handleMessage(msg);
-        });
-
-        // HTTP web UI
-        initWebServer(7429);
-
-        // NTP
-        timeClient.begin();
-        timeClient.update();
-        lastNtpSync = millis();
-
-        Serial.println("[System] Web UI  : http://" + getLocalIP());
-        Serial.println("[System] WebSocket: ws://"  + getLocalIP() + ":81");
-
+        startNetworkServices();
+        renderSplash("IP: " + getLocalIP());
         delay(2000);
 
-        // Restore saved texts on both screens after splash
         for (int i = 0; i < TOTAL_DISPLAYS; i++) {
-            if (screenConfigs[i].text.length() > 0) {
-                renderScreen(i);
-            } else {
-                clearScreen(i);
-            }
+            if (screenConfigs[i].text.length() > 0) renderScreen(i);
+            else                                    clearScreen(i);
         }
-
     } else {
-        screenConfigs[0].text = "WiFi не найден\nПроверьте SSID/пароль";
-        renderScreen(0);
-        Serial.println("[System] Running without network.");
+        renderSplash("WiFi не найден\nПроверьте SSID/пароль");
+        Serial.println("[System] Running without network — will keep retrying.");
     }
 }
 
-// ─────────────────────────────────────────────────────────────────
-void loop() {
-    if (!networkReady) return;
+static void startNetworkServices() {
+    if (servicesStarted) return;
 
-    // Reconnect WiFi if dropped
+    initWebSocket(kWebSocketPort, [](String const& msg) {
+        String mutableMsg = msg;
+        handleMessage(mutableMsg);
+    });
+
+    initWebServer(kHealthHttpPort);
+    initDiscovery(kDiscoveryUdpPort, onServerSeen);
+
+    // Try a previously-saved broker; if none, MQTT stays idle until
+    // discovery reveals the server IP via onServerSeen.
+    ServerConfig sc = loadServerConfig();
+    if (sc.mqttBroker.length() > 0) {
+        initMqtt(sc.mqttBroker, sc.mqttPort);
+    } else if (sc.serverIP.length() > 0) {
+        initMqtt(sc.serverIP, sc.mqttPort ? sc.mqttPort : 1883);
+    }
+
+    timeClient.begin();
+    timeClient.update();
+    lastNtpSync = millis();
+
+    Serial.println("[System] HTTP/UDP : :7429");
+    Serial.println("[System] WebSocket: :81");
+
+    servicesStarted = true;
+}
+
+void loop() {
     if (!isWiFiConnected()) {
-        Serial.println("[WiFi] Lost — reconnecting...");
-        auto creds = loadWiFiConfig();
-        networkReady = connectWiFi(creds.ssid, creds.password);
+        networkReady = false;
+        if (millis() - lastWifiAttempt > 30000) {
+            lastWifiAttempt = millis();
+            Serial.println("[WiFi] Not connected — retrying...");
+            auto creds = loadWiFiConfig();
+            if (connectWiFi(creds.ssid, creds.password)) {
+                networkReady = true;
+                startNetworkServices();
+            }
+        }
         return;
     }
 
     loopWebSocket();
     loopWebServer();
+    loopDiscovery();
+    loopMqtt();
 
-    // NTP sync every 60 s
     if (millis() - lastNtpSync > 60000) {
         timeClient.update();
         lastNtpSync = millis();
     }
 
-    // Heartbeat to all WS clients every 5 s
     if (millis() - lastHeartbeat > 5000) {
         lastHeartbeat = millis();
-        String hb = String("{\"time\":\"")  + timeClient.getFormattedTime() +
-                    "\",\"uptime\":"        + String(millis() / 1000) +
-                    ",\"ip\":\""            + getLocalIP() + "\"}";
-        broadcastWsMessage(hb);
+        JsonDocument hb;
+        hb["time"]   = timeClient.getFormattedTime();
+        hb["uptime"] = millis() / 1000;
+        hb["ip"]     = getLocalIP();
+        hb["rssi"]   = WiFi.RSSI();
+        hb["heap"]   = ESP.getFreeHeap();
+        hb["mqtt"]   = mqttConnected();
+        String out;
+        serializeJson(hb, out);
+        broadcastWsMessage(out);
     }
 }

@@ -19,7 +19,24 @@ void saveWiFiConfig(const WiFiCredentials& c) {
     prefs.end();
 }
 
-// Restore last displayed text for each screen (so reboot shows previous content)
+ServerConfig loadServerConfig() {
+    prefs.begin("server", true);
+    ServerConfig c;
+    c.mqttBroker = prefs.getString("broker",  "");          // empty → derive from discovery probe
+    c.mqttPort   = prefs.getUShort("port",    1883);
+    c.serverIP   = prefs.getString("ip",      "");
+    prefs.end();
+    return c;
+}
+
+void saveServerConfig(const ServerConfig& c) {
+    prefs.begin("server", false);
+    prefs.putString("broker", c.mqttBroker);
+    prefs.putUShort("port",   c.mqttPort);
+    prefs.putString("ip",     c.serverIP);
+    prefs.end();
+}
+
 void loadScreenConfigs() {
     for (int i = 0; i < TOTAL_DISPLAYS; i++) {
         char key[8];
@@ -27,7 +44,6 @@ void loadScreenConfigs() {
         prefs.begin(key, true);
         screenConfigs[i].text = prefs.getString("text", "");
         prefs.end();
-        // font and layout keep their defaults from initDisplay()
     }
 }
 
