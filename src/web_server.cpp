@@ -16,7 +16,7 @@ static void handleStatus() {
     JsonDocument doc;
     doc["ip"]            = WiFi.localIP().toString();
     doc["mac"]           = WiFi.macAddress();
-    doc["displayCount"]  = TOTAL_DISPLAYS;
+    doc["displays"]  = TOTAL_DISPLAYS;
 
     bool wifiOk = WiFi.status() == WL_CONNECTED;
     uint32_t freeHeap = ESP.getFreeHeap();

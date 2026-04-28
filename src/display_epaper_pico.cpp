@@ -52,7 +52,7 @@ static void markUpdated(uint8_t num, const char* kind) {
     screenStates[num].kind = kind;
     lastDisplayUpdate = millis();
 }
-
+ 
 // ── Clear one screen ──────────────────────────────────────────────
 void clearScreen(uint8_t num) {
     selectDisplay(num);
