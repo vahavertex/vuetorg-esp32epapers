@@ -84,10 +84,14 @@ inline void handleMessage(String const& json) {
             Serial.println("[Handler] product requires explicit screen id");
             return;
         }
-        String name  = doc["name"]        | "";
-        String price = doc["price"]       | "";
-        String desc  = doc["description"] | "";
-        renderProduct((uint8_t)screen, name, price, desc);
+        ProductInfo p;
+        p.name        = doc["name"]        | "";
+        p.price       = doc["price"]       | "";
+        p.description = doc["description"] | "";
+        p.barcode     = doc["barcode"]     | "";
+        p.origin      = doc["origin"]      | "";
+        p.itemNumber  = doc["itemNumber"]  | "";
+        renderProduct((uint8_t)screen, p);
 
     } else {
         Serial.printf("[Handler] Unknown cmd: %s\n", cmd);

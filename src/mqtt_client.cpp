@@ -47,43 +47,23 @@ static void dispatchPayload(uint8_t* data, unsigned int len, uint8_t topicScreen
         return;
     }
 
-    bool hasProduct = doc["product"].is<JsonObject>() &&
-                      doc["product"]["name"].is<const char*>() &&
-                      String((const char*)doc["product"]["name"]).length() > 0;
-    bool hasDisplay = doc["display"].is<JsonObject>() &&
-                      doc["display"]["text"].is<const char*>() &&
-                      String((const char*)doc["display"]["text"]).length() > 0;
-
-    if (hasProduct) {
-        String name  = doc["product"]["name"]        | "";
-        String price = doc["product"]["price"]       | "";
-        String desc  = doc["product"]["description"] | "";
-        // image is currently ignored — the server stores it as an opaque
-        // string (URL or base64) and we don't have a decoder yet.
-        Serial.printf("[MQTT] product → screen %d: %s\n", screen, name.c_str());
-        renderProduct((uint8_t)screen, name, price, desc);
+    if (!doc["product"].is<JsonObject>()) {
+        Serial.println("[MQTT] payload missing 'product'");
         return;
     }
 
-    if (hasDisplay) {
-        String text = doc["display"]["text"] | "";
-        // Optional layout overrides
-        DisplayConfig& cfg = screenConfigs[screen];
-        if (doc["display"]["x"].is<int>())        cfg.xPos       = doc["display"]["x"];
-        if (doc["display"]["y"].is<int>())        cfg.yStart     = doc["display"]["y"];
-        if (doc["display"]["font"].is<const char*>()) {
-            cfg.fontName = doc["display"]["font"].as<String>();
-            cfg.font     = getFontByName(cfg.fontName);
-        }
-        if (doc["display"]["fontSize"].is<int>()) cfg.lineHeight = max(8, doc["display"]["fontSize"].as<int>() + 4);
+    ProductInfo p;
+    p.name        = doc["product"]["name"]        | "";
+    p.price       = doc["product"]["price"]       | "";
+    p.description = doc["product"]["description"] | "";
+    p.barcode     = doc["product"]["barcode"]     | "";
+    p.origin      = doc["product"]["origin"]      | "";
+    p.itemNumber  = doc["product"]["itemNumber"]  | "";
+    // image is intentionally ignored — the server stores it as an opaque
+    // string (URL or base64) and we don't have a decoder yet.
 
-        cfg.text = text;
-        Serial.printf("[MQTT] text → screen %d: %s\n", screen, text.c_str());
-        renderScreen((uint8_t)screen);
-        return;
-    }
-
-    Serial.println("[MQTT] payload had neither product nor display.text");
+    Serial.printf("[MQTT] product → screen %d: %s\n", screen, p.name.c_str());
+    renderProduct((uint8_t)screen, p);
 }
 
 static void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {

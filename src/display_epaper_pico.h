@@ -49,6 +49,16 @@ extern ScreenState    screenStates[TOTAL_DISPLAYS];
 extern unsigned long  lastDisplayUpdate;
 extern uint8_t        currentDisplay;
 
+// ── Product card ──────────────────────────────────────────────────
+struct ProductInfo {
+    String name;
+    String price;
+    String description;
+    String barcode;     // digits only, rendered as Code 128 Subset C
+    String origin;      // "место производства"
+    String itemNumber;  // "№ позиции"
+};
+
 // ── API ───────────────────────────────────────────────────────────
 const uint8_t* getFontByName(const String& name);
 void initDisplay();
@@ -56,11 +66,13 @@ void selectDisplay(uint8_t num);
 void clearScreen(uint8_t num);
 void renderScreen(uint8_t num);
 
-// Render a product card (name + price in red + description) on screen `num`.
-void renderProduct(uint8_t num,
-                   const String& name,
-                   const String& price,
-                   const String& description);
+// Render the product card on screen `num`. Layout (250×122 landscape):
+//   row 1: name (top, bold)
+//   row 2: price (left, large red) | barcode (right, with digits below)
+//   row 3: origin | item number (bottom-left/right)
+//   row 4: description (wrapped at the very bottom)
+// Empty product (no name/price/barcode) clears the screen.
+void renderProduct(uint8_t num, const ProductInfo& p);
 
 // Render a 1-bit-per-pixel bitmap on screen `num`.
 //   bw  : ceil(w*h/8) bytes, MSB-first, 1 = black
