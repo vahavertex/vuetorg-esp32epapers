@@ -87,6 +87,8 @@ inline void handleMessage(String const& json) {
         ProductInfo p;
         p.name        = doc["name"]        | "";
         p.price       = doc["price"]       | "";
+        p.currency    = doc["currency"]    | "";
+        p.unit        = doc["unit"]        | "";
         p.description = doc["description"] | "";
         p.barcode     = doc["barcode"]     | "";
         p.origin      = doc["origin"]      | "";

@@ -55,6 +55,8 @@ static void dispatchPayload(uint8_t* data, unsigned int len, uint8_t topicScreen
     ProductInfo p;
     p.name        = doc["product"]["name"]        | "";
     p.price       = doc["product"]["price"]       | "";
+    p.currency    = doc["product"]["currency"]    | "";
+    p.unit        = doc["product"]["unit"]        | "";
     p.description = doc["product"]["description"] | "";
     p.barcode     = doc["product"]["barcode"]     | "";
     p.origin      = doc["product"]["origin"]      | "";

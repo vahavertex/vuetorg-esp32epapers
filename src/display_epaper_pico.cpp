@@ -220,42 +220,41 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
         }
     }
 
-    // ── 3) Price (left side, large RED) ─────────────────────────
-    // Split into numeric prefix (digits + . , space) and the rest (unit
-    // suffix like "руб/кг"). The numeric part renders in a big bold
-    // numeric-only font (guaranteed to have digits); the suffix renders
-    // in a smaller cyrillic font right after.
-    if (p.price.length() > 0) {
-        String num, unit;
-        {
-            int i = 0;
-            while (i < (int)p.price.length()) {
-                char c = p.price[i];
-                if ((c >= '0' && c <= '9') || c == '.' || c == ',') i++;
-                else break;
-            }
-            num = p.price.substring(0, i);
-            while (i < (int)p.price.length() && p.price[i] == ' ') i++;
-            unit = p.price.substring(i);
-        }
+    // ── 3) Price (left side, large) ─────────────────────────────
+    // Number rendered with a bold numeric-only font (guaranteed to
+    // contain digits). Currency + unit drawn separately right after,
+    // so an unsupported currency glyph (e.g. ₽ U+20BD missing in many
+    // fonts) doesn't kill the whole line.
+    Serial.printf("[Render] price='%s' cur='%s' unit='%s'\n",
+                  p.price.c_str(), p.currency.c_str(), p.unit.c_str());
 
+    if (p.price.length() > 0 || p.currency.length() > 0 || p.unit.length() > 0) {
         const int priceY = 50;          // baseline
         int xCursor = margin;
         const int priceRightLimit = (barcodeLeft > margin + 8) ? (barcodeLeft - 6)
                                                                : (W - margin);
 
-        u8g2.setForegroundColor(GxEPD_RED);
-        if (num.length() > 0) {
-            u8g2.setFont(u8g2_font_fub25_tn);    // bold 25 px, digits + . , -
+        u8g2.setForegroundColor(GxEPD_BLACK);
+
+        // Big number
+        if (p.price.length() > 0) {
+            u8g2.setFont(u8g2_font_fub25_tn);
             u8g2.setCursor(xCursor, priceY);
-            u8g2.print(num);
-            xCursor += u8g2.getUTF8Width(num.c_str()) + 2;
+            u8g2.print(p.price);
+            xCursor += u8g2.getUTF8Width(p.price.c_str()) + 3;
         }
-        if (unit.length() > 0 && xCursor < priceRightLimit) {
+
+        // Suffix: " <currency>/<unit>" — small cyrillic font, baseline-aligned
+        if (xCursor < priceRightLimit &&
+            (p.currency.length() > 0 || p.unit.length() > 0)) {
+            String suffix;
+            if (p.currency.length() > 0) suffix += p.currency;
+            if (p.unit.length() > 0)     suffix += String("/") + p.unit;
+
             u8g2.setFont(u8g2_font_8x13_t_cyrillic);
             int maxUnitW = priceRightLimit - xCursor;
             u8g2.setCursor(xCursor, priceY);
-            u8g2.print(fitToPx(unit, maxUnitW));
+            u8g2.print(fitToPx(suffix, maxUnitW));
         }
     }
 

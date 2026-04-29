@@ -52,11 +52,13 @@ extern uint8_t        currentDisplay;
 // ── Product card ──────────────────────────────────────────────────
 struct ProductInfo {
     String name;
-    String price;
+    String price;        // numeric portion only (e.g. "37.00")
+    String currency;     // e.g. "₽", "руб", "$"
+    String unit;         // e.g. "кг", "шт", "л"
     String description;
-    String barcode;     // digits only, rendered as Code 128 Subset C
-    String origin;      // "место производства"
-    String itemNumber;  // "№ позиции"
+    String barcode;      // digits only, rendered as Code 128 Subset C
+    String origin;       // "место производства"
+    String itemNumber;   // "№ позиции"
 };
 
 // ── API ───────────────────────────────────────────────────────────
