@@ -2,13 +2,7 @@
 
 #include <Arduino.h>
 #include <GxEPD2_3C.h>
-
-#define U8G2_FOR_ADAFRUIT_GFX_NO_FONTS
-#include <U8g2_for_Adafruit_GFX.h> // Should be first!!! Damn
-// #include <U8g2lib.h>
-
-
-// #include "fonts/U8g2_for_Adafruit_sGFX.h"
+#include <U8g2_for_Adafruit_GFX.h>
 
 // ── E-paper SPI ───────────────────────────────────────────────────
 static constexpr int kEpdCs   = 5;
@@ -40,12 +34,32 @@ struct DisplayConfig {
     bool            partialUpdate = true;
 };
 
+// ── Per-screen runtime state (for /status reporting) ─────────────
+struct ScreenState {
+    unsigned long lastUpdateMs = 0;  // millis() of last successful render
+    uint32_t      updateCount  = 0;
+    String        kind         = ""; // "text" | "product" | "image" | ""
+};
+
 // ── Globals (defined in display_epaper_pico.cpp) ──────────────────
 extern GxEPD2_3C<GxEPD2_213_Z98c, GxEPD2_213_Z98c::HEIGHT> display;
 extern U8G2_FOR_ADAFRUIT_GFX u8g2;
 extern DisplayConfig  screenConfigs[TOTAL_DISPLAYS];
+extern ScreenState    screenStates[TOTAL_DISPLAYS];
 extern unsigned long  lastDisplayUpdate;
 extern uint8_t        currentDisplay;
+
+// ── Product card ──────────────────────────────────────────────────
+struct ProductInfo {
+    String name;
+    String price;        // numeric portion only (e.g. "37.00")
+    String currency;     // e.g. "₽", "руб", "$"
+    String unit;         // e.g. "кг", "шт", "л"
+    String description;
+    String barcode;      // digits only, rendered as Code 128 Subset C
+    String origin;       // "место производства"
+    String itemNumber;   // "№ позиции"
+};
 
 // ── API ───────────────────────────────────────────────────────────
 const uint8_t* getFontByName(const String& name);
@@ -53,3 +67,20 @@ void initDisplay();
 void selectDisplay(uint8_t num);
 void clearScreen(uint8_t num);
 void renderScreen(uint8_t num);
+
+// Render the product card on screen `num`. Layout (250×122 landscape):
+//   row 1: name (top, bold)
+//   row 2: price (left, large red) | barcode (right, with digits below)
+//   row 3: origin | item number (bottom-left/right)
+//   row 4: description (wrapped at the very bottom)
+// Empty product (no name/price/barcode) clears the screen.
+void renderProduct(uint8_t num, const ProductInfo& p);
+
+// Render a 1-bit-per-pixel bitmap on screen `num`.
+//   bw  : ceil(w*h/8) bytes, MSB-first, 1 = black
+//   red : optional second plane (nullptr if none), 1 = red
+// Bitmap is centered if smaller than the panel, cropped if larger.
+void renderBitmap(uint8_t num,
+                  uint16_t w, uint16_t h,
+                  const uint8_t* bw,
+                  const uint8_t* red /* nullable */);
