@@ -188,38 +188,28 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
 
     u8g2.setBackgroundColor(GxEPD_WHITE);
 
-    // ── 1) Name on top, bold cyrillic 8x13 ──────────────────────
-    u8g2.setFont(u8g2_font_6x13B_t_cyrillic);
+    // ── 1) Name on top — large cyrillic 10×20 ───────────────────
+    u8g2.setFont(u8g2_font_10x20_t_cyrillic);
     u8g2.setForegroundColor(GxEPD_BLACK);
     if (p.name.length() > 0) {
-        u8g2.setCursor(margin, 13);
+        u8g2.setCursor(margin, 18);
         u8g2.print(fitToPx(p.name, W - margin * 2));
     }
 
     // ── 2) Barcode (right side) ─────────────────────────────────
-    int barcodeY = 22;
-    int barcodeH = 24;
+    int barcodeY = 24;
+    int barcodeH = 22;
     int barcodeRight = W - margin;
-    int barcodeLeft  = barcodeRight;  // collapsed if no barcode
+    int barcodeLeft  = barcodeRight;
     int actualBarcodeW = 0;
     if (p.barcode.length() > 0) {
         int est = code128Width(p.barcode);
         if (est > 0) {
-            // Cap barcode width to roughly the right half of the screen.
-            int maxBarcodeW = (W - margin * 2) * 5 / 10;
-            int drawX;
-            if (est <= maxBarcodeW) {
-                drawX = barcodeRight - est;
-            } else {
-                // Too wide — pin to right margin and let it overflow into
-                // the price area; user should keep barcodes ≤ 16 digits.
-                drawX = barcodeRight - est;
-                if (drawX < margin) drawX = margin;
-            }
+            int drawX = barcodeRight - est;
+            if (drawX < margin) drawX = margin;
             actualBarcodeW = drawCode128(drawX, barcodeY, barcodeH, p.barcode);
             barcodeLeft = drawX;
 
-            // Numeric label below the bars
             u8g2.setFont(u8g2_font_5x7_tr);
             u8g2.setForegroundColor(GxEPD_BLACK);
             int labelW = u8g2.getUTF8Width(p.barcode.c_str());
@@ -231,38 +221,57 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
     }
 
     // ── 3) Price (left side, large RED) ─────────────────────────
+    // Split into numeric prefix (digits + . , space) and the rest (unit
+    // suffix like "руб/кг"). The numeric part renders in a big bold
+    // numeric-only font (guaranteed to have digits); the suffix renders
+    // in a smaller cyrillic font right after.
     if (p.price.length() > 0) {
-        u8g2.setFont(u8g2_font_inr24_t_cyrillic);
+        String num, unit;
+        {
+            int i = 0;
+            while (i < (int)p.price.length()) {
+                char c = p.price[i];
+                if ((c >= '0' && c <= '9') || c == '.' || c == ',') i++;
+                else break;
+            }
+            num = p.price.substring(0, i);
+            while (i < (int)p.price.length() && p.price[i] == ' ') i++;
+            unit = p.price.substring(i);
+        }
+
+        const int priceY = 50;          // baseline
+        int xCursor = margin;
+        const int priceRightLimit = (barcodeLeft > margin + 8) ? (barcodeLeft - 6)
+                                                               : (W - margin);
+
         u8g2.setForegroundColor(GxEPD_RED);
-        int priceMaxW = (barcodeLeft > margin + 4)
-                            ? (barcodeLeft - margin - 6)
-                            : (W - margin * 2);
-        u8g2.setCursor(margin, 42);
-        u8g2.print(fitToPx(p.price, priceMaxW));
+        if (num.length() > 0) {
+            u8g2.setFont(u8g2_font_fub25_tn);    // bold 25 px, digits + . , -
+            u8g2.setCursor(xCursor, priceY);
+            u8g2.print(num);
+            xCursor += u8g2.getUTF8Width(num.c_str()) + 2;
+        }
+        if (unit.length() > 0 && xCursor < priceRightLimit) {
+            u8g2.setFont(u8g2_font_8x13_t_cyrillic);
+            int maxUnitW = priceRightLimit - xCursor;
+            u8g2.setCursor(xCursor, priceY);
+            u8g2.print(fitToPx(unit, maxUnitW));
+        }
     }
 
     // ── 4) Origin + item number row ─────────────────────────────
-    u8g2.setFont(u8g2_font_6x10_tr);  // small for a baseline; switch fonts as needed
+    int yMeta = 78;
     u8g2.setForegroundColor(GxEPD_BLACK);
 
-    int yMeta = 75;
     if (p.origin.length() > 0) {
-        u8g2.setFont(u8g2_font_6x10_tf);     // ASCII label
-        u8g2.setCursor(margin, yMeta);
-        u8g2.print("Произв-во: ");           // Note: this string contains cyrillic but we
-                                             // override font next anyway; the print here
-                                             // prints "?" if font lacks the glyphs — guard:
-        // Re-render the prefix correctly using a cyrillic font:
-        u8g2.setCursor(margin, yMeta);
         u8g2.setFont(u8g2_font_6x12_t_cyrillic);
         String s = String("Произв-во: ") + p.origin;
-        // Constrain to the left half so the item number fits to the right.
         int maxLeftW = (W / 2) - margin - 4;
+        u8g2.setCursor(margin, yMeta);
         u8g2.print(fitToPx(s, maxLeftW));
     }
     if (p.itemNumber.length() > 0) {
         u8g2.setFont(u8g2_font_6x12_t_cyrillic);
-        u8g2.setForegroundColor(GxEPD_BLACK);
         String s = String("№ ") + p.itemNumber;
         int xRight = W / 2 + 4;
         int maxRightW = W - xRight - margin;
