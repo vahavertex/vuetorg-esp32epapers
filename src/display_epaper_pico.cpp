@@ -170,6 +170,9 @@ static void wrapLines(const String& text, int maxPx, int firstY, int lineH,
 }
 
 // ── Product card ──────────────────────────────────────────────────
+// Layout goal: name + price must be legible from across the aisle, so they
+// get almost the whole panel. The barcode and fine print (origin / item №)
+// are squeezed into a thin strip along the bottom edge.
 void renderProduct(uint8_t num, const ProductInfo& p) {
     selectDisplay(num);
     display.fillScreen(GxEPD_WHITE);
@@ -185,106 +188,165 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
     const int W = display.width();
     const int H = display.height();
     const int margin = 4;
+    const int nameMaxW = W - margin * 2;
 
     u8g2.setBackgroundColor(GxEPD_WHITE);
 
-    // ── 1) Name on top — large cyrillic 10×20 ───────────────────
+    // ── 1) Name on top — largest cyrillic font, up to 2 lines ───
+    // Wrapping (instead of single-line ellipsis) keeps long names fully
+    // readable, which matters most for spotting a product from afar.
     u8g2.setFont(u8g2_font_10x20_t_cyrillic);
     u8g2.setForegroundColor(GxEPD_BLACK);
+    int nameBottom = margin;
     if (p.name.length() > 0) {
-        u8g2.setCursor(margin, 18);
-        u8g2.print(fitToPx(p.name, W - margin * 2));
+        // Greedily pack words onto line 1; whatever is left goes to line 2.
+        String first = "", second = "";
+        int pos = 0;
+        String cur = "";
+        while (pos < (int)p.name.length()) {
+            int sp   = p.name.indexOf(' ', pos);
+            int wend = (sp >= 0) ? sp : (int)p.name.length();
+            String word = p.name.substring(pos, wend);
+            String test = cur.length() ? cur + " " + word : word;
+            if (cur.length() && (int)u8g2.getUTF8Width(test.c_str()) > nameMaxW) {
+                break;                    // word starts the next line
+            }
+            cur = test;
+            pos = wend + 1;
+        }
+        first = cur;
+        if (pos < (int)p.name.length()) second = p.name.substring(pos);
+
+        if (second.length() > 0) {
+            u8g2.setCursor(margin, 16);
+            u8g2.print(fitToPx(first, nameMaxW));
+            u8g2.setCursor(margin, 34);
+            u8g2.print(fitToPx(second, nameMaxW));
+            nameBottom = 38;
+        } else {
+            u8g2.setCursor(margin, 18);
+            u8g2.print(fitToPx(first, nameMaxW));
+            nameBottom = 22;
+        }
     }
 
-    // ── 2) Barcode (right side) ─────────────────────────────────
-    int barcodeY = 24;
-    int barcodeH = 22;
-    int barcodeRight = W - margin;
-    int barcodeLeft  = barcodeRight;
-    int actualBarcodeW = 0;
+    // ── 2) Bottom strip: barcode (right) + fine print (left) ────
+    const int barH       = 22;
+    const int barLabelY  = H - 2;          // digit label baseline
+    const int barBottom  = barLabelY - 8;
+    const int barTop     = barBottom - barH;
+    const int stripTop   = barTop;         // top of the bottom strip
+    int barcodeLeft = W;                   // updated when a barcode is drawn
+
     if (p.barcode.length() > 0) {
         int est = code128Width(p.barcode);
         if (est > 0) {
-            int drawX = barcodeRight - est;
+            int drawX = W - margin - est;
             if (drawX < margin) drawX = margin;
-            actualBarcodeW = drawCode128(drawX, barcodeY, barcodeH, p.barcode);
+            int actualW = drawCode128(drawX, barTop, barH, p.barcode);
             barcodeLeft = drawX;
 
             u8g2.setFont(u8g2_font_5x7_tr);
             u8g2.setForegroundColor(GxEPD_BLACK);
             int labelW = u8g2.getUTF8Width(p.barcode.c_str());
-            int labelX = drawX + (actualBarcodeW - labelW) / 2;
+            int labelX = drawX + (actualW - labelW) / 2;
             if (labelX < margin) labelX = margin;
-            u8g2.setCursor(labelX, barcodeY + barcodeH + 7);
+            u8g2.setCursor(labelX, barLabelY);
             u8g2.print(p.barcode);
         }
     }
 
-    // ── 3) Price (left side, large) ─────────────────────────────
-    // Number rendered with a bold numeric-only font (guaranteed to
-    // contain digits). Currency + unit drawn separately right after,
-    // so an unsupported currency glyph (e.g. ₽ U+20BD missing in many
-    // fonts) doesn't kill the whole line.
+    // Origin + item number, stacked to the left of the barcode.
+    int metaMaxX = (barcodeLeft < W) ? (barcodeLeft - 6) : (W - margin);
+    int metaW    = metaMaxX - margin;
+    if (metaW > 24) {
+        u8g2.setFont(u8g2_font_6x12_t_cyrillic);
+        u8g2.setForegroundColor(GxEPD_BLACK);
+        int my = barTop + 10;
+        if (p.origin.length() > 0) {
+            u8g2.setCursor(margin, my);
+            u8g2.print(fitToPx(String("Произв-во: ") + p.origin, metaW));
+            my += 12;
+        }
+        if (p.itemNumber.length() > 0 && my <= H - 2) {
+            u8g2.setCursor(margin, my);
+            u8g2.print(fitToPx(String("№ ") + p.itemNumber, metaW));
+        }
+    }
+
+    // ── 3) Price — the headline: as big as fits, in red ─────────
+    // Number uses a bold numeric-only font (guaranteed to contain digits +
+    // decimal point). Currency + unit are drawn separately right after, so an
+    // unsupported currency glyph (e.g. ₽ U+20BD) can't kill the whole line.
     Serial.printf("[Render] price='%s' cur='%s' unit='%s'\n",
                   p.price.c_str(), p.currency.c_str(), p.unit.c_str());
 
+    int priceBlockBottom = nameBottom;     // for optional description below
     if (p.price.length() > 0 || p.currency.length() > 0 || p.unit.length() > 0) {
-        const int priceY = 50;          // baseline
-        int xCursor = margin;
-        const int priceRightLimit = (barcodeLeft > margin + 8) ? (barcodeLeft - 6)
-                                                               : (W - margin);
+        const int priceTop = nameBottom + 4;
+        const int avail    = (stripTop - 2) - priceTop;
 
-        u8g2.setForegroundColor(GxEPD_BLACK);
+        // Suffix " <currency>/<unit>" in a bold cyrillic font.
+        String suffix;
+        if (p.currency.length() > 0) suffix += p.currency;
+        if (p.unit.length() > 0)     suffix += String("/") + p.unit;
+        const uint8_t* sufFont = u8g2_font_9x18B_t_cyrillic;
+        int sufW = 0;
+        if (suffix.length() > 0) {
+            u8g2.setFont(sufFont);
+            sufW = u8g2.getUTF8Width(suffix.c_str());
+        }
+        const int gap = (p.price.length() > 0 && suffix.length() > 0) ? 6 : 0;
 
-        // Big number
+        // Pick the biggest numeric font that fits both height and width.
+        const uint8_t* candidates[] = {
+            u8g2_font_fub42_tn, u8g2_font_fub35_tn, u8g2_font_fub30_tn,
+            u8g2_font_fub25_tn, u8g2_font_fub20_tn, u8g2_font_fub17_tn,
+        };
+        const int nCand = sizeof(candidates) / sizeof(candidates[0]);
+        const uint8_t* pf = candidates[nCand - 1];
+        int numW = 0, pAscent = 0, pH = 0;
+        for (int i = 0; i < nCand; i++) {
+            u8g2.setFont(candidates[i]);
+            // The Adafruit-GFX u8g2 wrapper has no getMaxCharHeight(); derive
+            // total height from ascent − descent (descent is negative).
+            int asc = u8g2.getFontAscent();
+            int h   = asc - u8g2.getFontDescent();
+            int nw  = p.price.length() > 0 ? u8g2.getUTF8Width(p.price.c_str()) : 0;
+            bool last = (i == nCand - 1);
+            if (last || (h <= avail && nw + gap + sufW <= nameMaxW)) {
+                pf = candidates[i];
+                numW = nw;
+                pH = h;
+                pAscent = asc;
+                break;
+            }
+        }
+
+        const int baseY = priceTop + pAscent + 2;
+        const int total = numW + gap + sufW;
+        int startX = (W - total) / 2;
+        if (startX < margin) startX = margin;
+
+        u8g2.setForegroundColor(GxEPD_RED);
         if (p.price.length() > 0) {
-            u8g2.setFont(u8g2_font_fub25_tn);
-            u8g2.setCursor(xCursor, priceY);
+            u8g2.setFont(pf);
+            u8g2.setCursor(startX, baseY);
             u8g2.print(p.price);
-            xCursor += u8g2.getUTF8Width(p.price.c_str()) + 3;
         }
-
-        // Suffix: " <currency>/<unit>" — small cyrillic font, baseline-aligned
-        if (xCursor < priceRightLimit &&
-            (p.currency.length() > 0 || p.unit.length() > 0)) {
-            String suffix;
-            if (p.currency.length() > 0) suffix += p.currency;
-            if (p.unit.length() > 0)     suffix += String("/") + p.unit;
-
-            u8g2.setFont(u8g2_font_8x13_t_cyrillic);
-            int maxUnitW = priceRightLimit - xCursor;
-            u8g2.setCursor(xCursor, priceY);
-            u8g2.print(fitToPx(suffix, maxUnitW));
+        if (suffix.length() > 0) {
+            u8g2.setFont(sufFont);
+            u8g2.setCursor(startX + numW + gap, baseY);  // baseline-aligned
+            u8g2.print(suffix);
         }
+        priceBlockBottom = baseY + (pH - pAscent);
     }
 
-    // ── 4) Origin + item number row ─────────────────────────────
-    int yMeta = 78;
-    u8g2.setForegroundColor(GxEPD_BLACK);
-
-    if (p.origin.length() > 0) {
-        u8g2.setFont(u8g2_font_6x12_t_cyrillic);
-        String s = String("Произв-во: ") + p.origin;
-        int maxLeftW = (W / 2) - margin - 4;
-        u8g2.setCursor(margin, yMeta);
-        u8g2.print(fitToPx(s, maxLeftW));
-    }
-    if (p.itemNumber.length() > 0) {
-        u8g2.setFont(u8g2_font_6x12_t_cyrillic);
-        String s = String("№ ") + p.itemNumber;
-        int xRight = W / 2 + 4;
-        int maxRightW = W - xRight - margin;
-        u8g2.setCursor(xRight, yMeta);
-        u8g2.print(fitToPx(s, maxRightW));
-    }
-
-    // ── 5) Description (wrapped at the bottom) ──────────────────
-    if (p.description.length() > 0) {
+    // ── 4) Description — only if there is room above the strip ──
+    if (p.description.length() > 0 && priceBlockBottom + 14 <= stripTop) {
         u8g2.setFont(u8g2_font_6x12_t_cyrillic);
         u8g2.setForegroundColor(GxEPD_BLACK);
-        int yStart = yMeta + 13;
-        const int lineH = 12;
-        wrapLines(p.description, W - margin * 2, yStart, lineH, H - 2,
+        wrapLines(p.description, nameMaxW, priceBlockBottom + 12, 12, stripTop - 2,
                   [&](const String& line, int yLine) {
                       u8g2.setCursor(margin, yLine);
                       u8g2.print(line);

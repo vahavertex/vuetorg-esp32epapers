@@ -68,11 +68,12 @@ void selectDisplay(uint8_t num);
 void clearScreen(uint8_t num);
 void renderScreen(uint8_t num);
 
-// Render the product card on screen `num`. Layout (250×122 landscape):
-//   row 1: name (top, bold)
-//   row 2: price (left, large red) | barcode (right, with digits below)
-//   row 3: origin | item number (bottom-left/right)
-//   row 4: description (wrapped at the very bottom)
+// Render the product card on screen `num`. Layout (250×122 landscape),
+// tuned so name + price read from a distance:
+//   top:    name — large cyrillic, wraps to up to 2 lines
+//   middle: price — biggest numeric font that fits, centered, in RED
+//   bottom: barcode (right, digits below) + origin / item № (left, fine print)
+//           description fills any leftover middle space
 // Empty product (no name/price/barcode) clears the screen.
 void renderProduct(uint8_t num, const ProductInfo& p);
 
