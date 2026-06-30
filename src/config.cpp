@@ -19,24 +19,6 @@ void saveWiFiConfig(const WiFiCredentials& c) {
     prefs.end();
 }
 
-ServerConfig loadServerConfig() {
-    prefs.begin("server", true);
-    ServerConfig c;
-    c.mqttBroker = prefs.getString("broker",  "");          // empty → derive from discovery probe
-    c.mqttPort   = prefs.getUShort("port",    1883);
-    c.serverIP   = prefs.getString("ip",      "");
-    prefs.end();
-    return c;
-}
-
-void saveServerConfig(const ServerConfig& c) {
-    prefs.begin("server", false);
-    prefs.putString("broker", c.mqttBroker);
-    prefs.putUShort("port",   c.mqttPort);
-    prefs.putString("ip",     c.serverIP);
-    prefs.end();
-}
-
 void loadScreenConfigs() {
     for (int i = 0; i < TOTAL_DISPLAYS; i++) {
         char key[8];

@@ -2,16 +2,16 @@
 
 #include <Arduino.h>
 
-// Connect to MQTT broker `host:port` and subscribe to:
-//   esp32/{MAC}/display/+
-// On each message, parse the JSON payload sent by epaper-webserver
+// Configure the MQTT client once at startup (buffer size + message callback).
+// No broker is known yet — call setMqttBroker() once discovery finds the
+// server. On each message we parse the JSON payload sent by epaper-webserver
 // (see internal/api/displays.go::handleSendToDisplay) and render the
-// requested content on the target display.
-//
-// Returns true if subscription completed successfully.
-bool initMqtt(const String& host, uint16_t port);
+// requested content on the target display, subscribing to:
+//   esp32/{MAC}/display/+
+void setupMqtt();
 
-// Reconfigure broker on the fly (e.g. when UDP discovery learns the IP).
+// Set/replace the broker `host:port` (called when UDP discovery learns the
+// server IP). The actual (re)connect is driven by loopMqtt().
 void setMqttBroker(const String& host, uint16_t port);
 
 // Must be called from loop() — drives MQTT client and reconnect logic.

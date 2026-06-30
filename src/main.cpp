@@ -37,16 +37,12 @@ static bool          servicesStarted = false;
 static void startNetworkServices();
 
 // Called by discovery.cpp whenever it sees a probe — we use the probe's
-// source IP as the MQTT broker address (server runs both).
+// source IP as the MQTT broker address (server runs both). The IP is not
+// persisted: every boot rediscovers the server, so a changed server IP is
+// picked up automatically.
 static void onServerSeen(const String& serverIP) {
     Serial.printf("[Main] discovery saw server at %s\n", serverIP.c_str());
-    ServerConfig cfg = loadServerConfig();
-    cfg.serverIP = serverIP;
-    if (cfg.mqttBroker.length() == 0) {
-        // No explicit broker configured — use the discovery source IP.
-        setMqttBroker(serverIP, cfg.mqttPort ? cfg.mqttPort : 1883);
-    }
-    saveServerConfig(cfg);
+    setMqttBroker(serverIP, kMqttPort);
 }
 
 static void renderSplash(const String& msg) {
@@ -80,9 +76,20 @@ void setup() {
     u8g2.print("Подключение к WiFi...");
     display.display(false);
 
-    auto creds = loadWiFiConfig();
-    networkReady = connectWiFi(creds.ssid, creds.password);
+    // Пробуем подключиться по сохранённым кредам.
+    networkReady = wifiInit();
     lastWifiAttempt = millis();
+
+    // Нет рабочих сохранённых данных (первый запуск или сеть недоступна) ->
+    // поднимаем точку доступа "VueTorg XXXX" с веб-настройкой.
+    if (!networkReady) {
+        Serial.printf("[System] launching config portal, connect to AP '%s'\n",
+                      wifiApSsid().c_str());
+        renderSplash("WiFi: подключитесь к\n" + wifiApSsid());
+        wifiConfigPortal();            // блокирует, пока пользователь не настроит сеть
+        networkReady = isWiFiConnected();
+        lastWifiAttempt = millis();
+    }
 
     if (networkReady) {
         startNetworkServices();
@@ -109,14 +116,17 @@ static void startNetworkServices() {
 
     initWebServer(kHealthHttpPort);
     initDiscovery(kDiscoveryUdpPort, onServerSeen);
+    setupMqtt();
 
-    // Try a previously-saved broker; if none, MQTT stays idle until
-    // discovery reveals the server IP via onServerSeen.
-    ServerConfig sc = loadServerConfig();
-    if (sc.mqttBroker.length() > 0) {
-        initMqtt(sc.mqttBroker, sc.mqttPort);
-    } else if (sc.serverIP.length() > 0) {
-        initMqtt(sc.serverIP, sc.mqttPort ? sc.mqttPort : 1883);
+    // Find the server fresh on every boot by broadcasting a probe — no saved
+    // IP. If it doesn't answer in time, the passive listener (onServerSeen)
+    // will pick it up from the server's next discovery broadcast.
+    String   serverIP;
+    uint16_t mqttPort = kMqttPort;
+    if (discoverServer(kDiscoveryUdpPort, 2500, serverIP, mqttPort)) {
+        setMqttBroker(serverIP, mqttPort);
+    } else {
+        Serial.println("[Discovery] no server reply; waiting for passive discovery");
     }
 
     timeClient.begin();

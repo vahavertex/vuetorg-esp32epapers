@@ -13,21 +13,6 @@ static uint16_t     brokerPort     = 1883;
 static String       subTopic;
 static unsigned long lastReconnect = 0;
 
-// Strip "tcp://" / "mqtt://" prefix and optional ":port" suffix.
-static void parseBroker(const String& raw, String& host, uint16_t& port) {
-    String s = raw;
-    int colon = s.indexOf("://");
-    if (colon >= 0) s = s.substring(colon + 3);
-    int p = s.indexOf(':');
-    if (p >= 0) {
-        host = s.substring(0, p);
-        port = (uint16_t)s.substring(p + 1).toInt();
-        if (port == 0) port = 1883;
-    } else {
-        host = s;
-    }
-}
-
 // Render a "send-to-display" payload from the Go server.
 //   {"display_id":N,
 //    "product":{"name","price","description","image"},
@@ -109,18 +94,9 @@ static bool reconnect() {
     return true;
 }
 
-bool initMqtt(const String& brokerRaw, uint16_t portFallback) {
-    parseBroker(brokerRaw, brokerHost, brokerPort);
-    if (brokerPort == 0) brokerPort = portFallback ? portFallback : 1883;
-    if (brokerHost.length() == 0) {
-        Serial.println("[MQTT] no broker host configured");
-        return false;
-    }
-
-    mqtt.setBufferSize(2048);  // products may carry image strings
-    mqtt.setServer(brokerHost.c_str(), brokerPort);
+void setupMqtt() {
+    mqtt.setBufferSize(2048);          // products may carry image strings
     mqtt.setCallback(onMqttMessage);
-    return reconnect();
 }
 
 void setMqttBroker(const String& host, uint16_t port) {
@@ -129,6 +105,7 @@ void setMqttBroker(const String& host, uint16_t port) {
     brokerPort = port ? port : 1883;
     if (mqtt.connected()) mqtt.disconnect();
     mqtt.setServer(brokerHost.c_str(), brokerPort);
+    lastReconnect = 0;                 // connect on the next loopMqtt() pass
     Serial.printf("[MQTT] broker set to %s:%u\n", brokerHost.c_str(), (unsigned)brokerPort);
 }
 
