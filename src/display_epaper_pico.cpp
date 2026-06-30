@@ -192,42 +192,68 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
 
     u8g2.setBackgroundColor(GxEPD_WHITE);
 
-    // ── 1) Name on top — largest cyrillic font, up to 2 lines ───
-    // Wrapping (instead of single-line ellipsis) keeps long names fully
-    // readable, which matters most for spotting a product from afar.
-    u8g2.setFont(u8g2_font_10x20_t_cyrillic);
+    // ── 1) Name on top — biggest cyrillic font that fits in ≤2 lines ──
+    // Auto-size: try large fonts first and step down until the (optionally
+    // wrapped) name fits the width and the upper ~55% of the panel. Short
+    // names stay huge; long names shrink/wrap instead of being clipped.
     u8g2.setForegroundColor(GxEPD_BLACK);
     int nameBottom = margin;
     if (p.name.length() > 0) {
-        // Greedily pack words onto line 1; whatever is left goes to line 2.
-        String first = "", second = "";
-        int pos = 0;
-        String cur = "";
-        while (pos < (int)p.name.length()) {
-            int sp   = p.name.indexOf(' ', pos);
-            int wend = (sp >= 0) ? sp : (int)p.name.length();
-            String word = p.name.substring(pos, wend);
-            String test = cur.length() ? cur + " " + word : word;
-            if (cur.length() && (int)u8g2.getUTF8Width(test.c_str()) > nameMaxW) {
-                break;                    // word starts the next line
-            }
-            cur = test;
-            pos = wend + 1;
-        }
-        first = cur;
-        if (pos < (int)p.name.length()) second = p.name.substring(pos);
+        const uint8_t* nameCands[] = {
+            u8g2_font_inr30_t_cyrillic, u8g2_font_inr24_t_cyrillic,
+            u8g2_font_10x20_t_cyrillic, u8g2_font_8x13_t_cyrillic,
+        };
+        const int nNameCand     = sizeof(nameCands) / sizeof(nameCands[0]);
+        const int nameZoneMaxH  = ((H - 32) - margin) * 11 / 20;  // ~55% of panel
 
-        if (second.length() > 0) {
-            u8g2.setCursor(margin, 16);
-            u8g2.print(fitToPx(first, nameMaxW));
-            u8g2.setCursor(margin, 34);
-            u8g2.print(fitToPx(second, nameMaxW));
-            nameBottom = 38;
-        } else {
-            u8g2.setCursor(margin, 18);
-            u8g2.print(fitToPx(first, nameMaxW));
-            nameBottom = 22;
+        const uint8_t* nf = nameCands[nNameCand - 1];
+        String l1, l2;
+        int nAsc = 0, nLineH = 0;
+        for (int i = 0; i < nNameCand; i++) {
+            u8g2.setFont(nameCands[i]);
+            const int asc   = u8g2.getFontAscent();
+            const int lineH = asc - u8g2.getFontDescent() + 3;
+
+            // Greedily pack words onto line 1; whatever is left goes to line 2.
+            String first = "", second = "";
+            int pos = 0; String curw = "";
+            while (pos < (int)p.name.length()) {
+                int sp   = p.name.indexOf(' ', pos);
+                int wend = (sp >= 0) ? sp : (int)p.name.length();
+                String word = p.name.substring(pos, wend);
+                String test = curw.length() ? curw + " " + word : word;
+                if (curw.length() && (int)u8g2.getUTF8Width(test.c_str()) > nameMaxW)
+                    break;                 // word starts the next line
+                curw = test;
+                pos  = wend + 1;
+            }
+            first = curw;
+            if (pos < (int)p.name.length()) second = p.name.substring(pos);
+
+            const int  lines = second.length() > 0 ? 2 : 1;
+            const bool fitsW = (int)u8g2.getUTF8Width(first.c_str())  <= nameMaxW &&
+                               (int)u8g2.getUTF8Width(second.c_str()) <= nameMaxW;
+            const bool last  = (i == nNameCand - 1);
+            if (last || (fitsW && lines * lineH <= nameZoneMaxH)) {
+                nf = nameCands[i]; nAsc = asc; nLineH = lineH;
+                l1 = first; l2 = second;
+                break;
+            }
         }
+
+        u8g2.setFont(nf);
+        const int lines = l2.length() > 0 ? 2 : 1;
+        int y = margin + nAsc;
+        String s1 = fitToPx(l1, nameMaxW);
+        u8g2.setCursor(max(margin, (W - (int)u8g2.getUTF8Width(s1.c_str())) / 2), y);
+        u8g2.print(s1);
+        if (l2.length() > 0) {
+            y += nLineH;
+            String s2 = fitToPx(l2, nameMaxW);
+            u8g2.setCursor(max(margin, (W - (int)u8g2.getUTF8Width(s2.c_str())) / 2), y);
+            u8g2.print(s2);
+        }
+        nameBottom = margin + lines * nLineH;
     }
 
     // ── 2) Bottom strip: barcode (right) + fine print (left) ────
@@ -290,7 +316,7 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
         String suffix;
         if (p.currency.length() > 0) suffix += p.currency;
         if (p.unit.length() > 0)     suffix += String("/") + p.unit;
-        const uint8_t* sufFont = u8g2_font_9x18B_t_cyrillic;
+        const uint8_t* sufFont = u8g2_font_10x20_t_cyrillic;
         int sufW = 0;
         if (suffix.length() > 0) {
             u8g2.setFont(sufFont);
