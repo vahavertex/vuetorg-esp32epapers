@@ -300,7 +300,9 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
         }
     }
 
-    // ── 3) Price — the headline: as big as fits, in red ─────────
+    // ── 3) Price — the headline: as big as fits ─────────────────
+    // Drawn in BLACK: the red plane of this panel doesn't render reliably, so
+    // a red price came out invisible. Black is high-contrast on white anyway.
     // Number uses a bold numeric-only font (guaranteed to contain digits +
     // decimal point). Currency + unit are drawn separately right after, so an
     // unsupported currency glyph (e.g. ₽ U+20BD) can't kill the whole line.
@@ -354,7 +356,7 @@ void renderProduct(uint8_t num, const ProductInfo& p) {
         int startX = (W - total) / 2;
         if (startX < margin) startX = margin;
 
-        u8g2.setForegroundColor(GxEPD_RED);
+        u8g2.setForegroundColor(GxEPD_BLACK);
         if (p.price.length() > 0) {
             u8g2.setFont(pf);
             u8g2.setCursor(startX, baseY);
