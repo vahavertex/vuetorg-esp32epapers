@@ -72,6 +72,11 @@ bool wifiInit() {
             delay(100);
         }
         Serial.println("[WiFi] Saved credentials failed");
+
+        // Останавливаем фоновые попытки переподключения перед запуском портала
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect(true);
+        delay(100);
     }
 
     return false;
@@ -402,14 +407,20 @@ static void handleRoot() {
 }
 
 static void handleScan() {
+    WiFi.disconnect(false);
+    WiFi.scanDelete();
+    delay(100);
+
     int n = WiFi.scanNetworks(false, true);  // sync, show hidden
     JsonDocument doc;
     JsonArray arr = doc.to<JsonArray>();
-    for (int i = 0; i < n; i++) {
-        JsonObject o = arr.add<JsonObject>();
-        o["ssid"]   = WiFi.SSID(i);
-        o["rssi"]   = WiFi.RSSI(i);
-        o["secure"] = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+    if (n > 0) {
+        for (int i = 0; i < n; i++) {
+            JsonObject o = arr.add<JsonObject>();
+            o["ssid"]   = WiFi.SSID(i);
+            o["rssi"]   = WiFi.RSSI(i);
+            o["secure"] = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+        }
     }
     String out;
     serializeJson(arr, out);
@@ -481,6 +492,7 @@ bool wifiConfigPortal() {
             pendingConnect = false;
             Serial.printf("[Portal] connecting to '%s'...\n", pendingSsid.c_str());
             wifiConnected = false;
+            WiFi.setAutoReconnect(true);
             WiFi.begin(pendingSsid.c_str(), pendingPass.c_str());
 
             unsigned long start = millis();
