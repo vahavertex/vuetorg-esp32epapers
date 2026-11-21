@@ -40,12 +40,11 @@ static void startNetworkServices();
 // source IP as the MQTT broker address (server runs both).
 static void onServerSeen(const String& serverIP) {
     Serial.printf("[Main] discovery saw server at %s\n", serverIP.c_str());
+    setMqttBroker(serverIP, 1883);
     ServerConfig cfg = loadServerConfig();
-    cfg.serverIP = serverIP;
-    if (cfg.mqttBroker.length() == 0) {
-        // No explicit broker configured — use the discovery source IP.
-        setMqttBroker(serverIP, cfg.mqttPort ? cfg.mqttPort : 1883);
-    }
+    cfg.mqttBroker = serverIP;
+    cfg.mqttPort   = 1883;
+    cfg.serverIP   = serverIP;
     saveServerConfig(cfg);
 }
 
