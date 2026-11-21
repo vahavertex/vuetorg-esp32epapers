@@ -6,8 +6,8 @@ static Preferences prefs;
 WiFiCredentials loadWiFiConfig() {
     prefs.begin("wifi", true);
     WiFiCredentials c;
-    c.ssid     = prefs.getString("ssid",     "CIR");
-    c.password = prefs.getString("password", "CIR2024GGNTU");
+    c.ssid     = prefs.getString("ssid",     "");
+    c.password = prefs.getString("password", "");
     prefs.end();
     return c;
 }
