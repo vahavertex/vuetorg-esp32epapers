@@ -49,9 +49,31 @@ static void dispatchPayload(uint8_t* data, unsigned int len, uint8_t topicScreen
     // image is intentionally ignored — the server stores it as an opaque
     // string (URL or base64) and we don't have a decoder yet.
 
+    const String newHash = doc["content_hash"] | "";
+    const bool   force   = doc["force"]        | false;
+
+    if (!force && newHash.length() > 0 &&
+        screenStates[screen].contentHash == newHash &&
+        screenStates[screen].kind == "product") {
+        Serial.printf("[MQTT] screen %d already has hash %s, skip render\n",
+                      screen, newHash.c_str());
+        return;
+    }
+
     Serial.printf("[MQTT] product → screen %d: %s\n", screen, p.name.c_str());
     renderProduct((uint8_t)screen, p);
+    if (newHash.length() > 0) {
+        screenStates[screen].contentHash = newHash;
+    }
+/*
+    ### Как это работает после вставки
+    * Если сервер прислал товар с тем же `content_hash`, который уже отрисован на этом экране (`kind == "product"`), 
+        и `force` не задан (`false`), ESP32 напишет в Serial `skip render` и не будет заново обновлять e-paper[cite: 1, 5].
+    * Если `content_hash` новый или пришел `force: true` — экран перерисуется через `renderProduct(...)` 
+        и запомнит новый хэш в `screenStates[screen].contentHash`
+*/
 }
+
 
 static void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {
     Serial.printf("[MQTT] msg on %s (%u bytes)\n", topic, len);

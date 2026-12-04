@@ -34,11 +34,19 @@ struct DisplayConfig {
     bool            partialUpdate = true;
 };
 
-// ── Per-screen runtime state (for /status reporting) ─────────────
+// // ── Per-screen runtime state (for /status reporting) ─────────────
+// struct ScreenState {
+//     unsigned long lastUpdateMs = 0;  // millis() of last successful render
+//     uint32_t      updateCount  = 0;
+//     String        kind         = ""; // "text" | "product" | "image" | ""
+// };
+
+// В display_epaper_pico.h в struct ScreenState:
 struct ScreenState {
     unsigned long lastUpdateMs = 0;  // millis() of last successful render
     uint32_t      updateCount  = 0;
     String        kind         = ""; // "text" | "product" | "image" | ""
+    String        contentHash  = ""; // last rendered product hash
 };
 
 // ── Globals (defined in display_epaper_pico.cpp) ──────────────────
